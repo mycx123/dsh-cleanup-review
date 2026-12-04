@@ -1,0 +1,45 @@
+{
+  "name": "dsh-cleanup-review",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Daily review of stale sessions and registered temporary files",
+  "type": "module",
+  "homepage": "https://github.com/mycx123/dsh-cleanup-review#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mycx123/dsh-cleanup-review.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mycx123/dsh-cleanup-review/issues"
+  },
+  "keywords": ["dsh-plugin", "deepseek-harness", "dsh-better-sidebar", "cleanup", "windows"],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "review.js",
+    "temp-store.js",
+    "client.js",
+    "cordis.patch.yml",
+    "vendor",
+    "README.md"
+  ],
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-api-session-controller"
+      ]
+    }
+  }
+}
