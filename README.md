@@ -13,16 +13,16 @@
 3. 打开右侧工具面板，点 **待清理**。侧栏较窄时可在 **更多** 里找到它。
 
 ```text
-https://github.com/mycx123/dsh-cleanup-review/releases/download/v0.1.0/dsh-cleanup-review-0.1.0.tgz
+https://github.com/mycx123/dsh-cleanup-review/releases/download/v0.1.1/dsh-cleanup-review-0.1.1.tgz
 ```
 
-如果需要离线安装，在 [Releases](https://github.com/mycx123/dsh-cleanup-review/releases/latest) 下载 Assets 里的 `dsh-cleanup-review-0.1.0.tgz`，再把本地文件路径填到添加插件框。也可解压安装包，添加其中包含 `package.json` 的 `package` 目录。
+如果需要离线安装，在 [Releases](https://github.com/mycx123/dsh-cleanup-review/releases/latest) 下载 Assets 里的 `dsh-cleanup-review-0.1.1.tgz`，再把本地文件路径填到添加插件框。也可解压安装包，添加其中包含 `package.json` 的 `package` 目录。
 
 ## 怎么用
 
 | 列表 | 什么时候出现 | 如何处理 |
 | --- | --- | --- |
-| **长期未聊天的会话** | 距你最后一条消息满 30 天。只打开查看，闲置天数照常计算。 | 勾选未归档会话后确认归档。勾选已归档会话后预览并确认删除。 |
+| **长期未聊天的会话** | 可筛选距你最后一条消息满 7、15 或 30 天的会话，默认 30 天。只打开查看，闲置天数照常计算。 | 勾选未归档会话后确认归档。勾选已归档会话后预览并确认删除。 |
 | **临时文件** | 已登记的文件距最近一次记录的使用时间满 30 天。 | 选中一个文件可「保留」到工作区的正式位置，也可勾选多项预览并确认移到 Windows 回收站。 |
 
 页签里的「刷新」会重新读取候选。已置顶、仍加载或关联启用中定时任务的会话会标明原因，暂不可清理。

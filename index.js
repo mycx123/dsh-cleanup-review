@@ -62,8 +62,8 @@ export default {
       const responseHeaders = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
       const json = (body, status = 200) => Response.json(body, { status, headers: responseHeaders })
       let lastScanAt = 0
-      async function status() {
-        const result = await review.status()
+      async function status(days) {
+        const result = await review.status(days)
         lastScanAt = Date.now()
         return result
       }
@@ -73,7 +73,10 @@ export default {
         requestBody: 'buffered',
         async fetch(request) {
           try {
-            if (request.method === 'GET') return json(await status())
+            if (request.method === 'GET') {
+              const days = new URL(request.url).searchParams.get('days')
+              return json(await status(days === null ? undefined : Number(days)))
+            }
             if (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
               return json({ ok: false, error: '只接受 JSON 请求。' }, 415)
             }

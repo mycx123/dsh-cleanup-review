@@ -4,7 +4,13 @@ import path from 'node:path'
 import { applyConversationDeletion, planConversationDeletion } from './vendor/dsh-cache-cleaner/conversations.mjs'
 
 const DAY = 86_400_000
-const KEEP_DAYS = 30
+const DEFAULT_DAYS = 30
+const SESSION_DAYS = new Set([7, 15, DEFAULT_DAYS])
+
+function sessionDays(days = DEFAULT_DAYS) {
+  if (!SESSION_DAYS.has(days)) throw new Error('会话闲置天数请选择 7、15 或 30 天。')
+  return days
+}
 const TOKEN_MS = 5 * 60_000
 const ID = /^[\w-]{1,120}$/u
 
@@ -53,7 +59,7 @@ async function fileVersion(root, filename) {
 export function createReview({ services, temp, dshHome, now = Date.now, planDeletion = planConversationDeletion, applyDeletion = applyConversationDeletion }) {
   const previews = new Map()
   let changes = Promise.resolve()
-  let scan
+  const scans = new Map()
 
   function getContext() {
     const ctx = services()
@@ -92,7 +98,7 @@ export function createReview({ services, temp, dshHome, now = Date.now, planDele
     return { archived, ...(blockedReason ? { blockedReason } : {}) }
   }
 
-  async function readStatus() {
+  async function readStatus(minDays) {
     const ctx = getContext()
     const [listed, schedules, fileResult] = await Promise.allSettled([
       ctx.sessionController.list({}, AbortSignal.timeout(60_000)), scheduledSessions(ctx), temp.list(),
@@ -109,11 +115,11 @@ export function createReview({ services, temp, dshHome, now = Date.now, planDele
       names.set(row.sessionId, title)
       const metadata = row.projections?.values?.sessionListMetadata
       let lastChatAt = metadata?.lastPromptAt
-      if (lastChatAt == null && metadata?.lastPromptAt !== null && ageDays(row.updatedAt, now()) >= KEEP_DAYS && row.formatStatus !== 'migration-required') {
+      if (lastChatAt == null && metadata?.lastPromptAt !== null && ageDays(row.updatedAt, now()) >= minDays && row.formatStatus !== 'migration-required') {
         try { lastChatAt = lastPrompt(await ctx.sessionQuery.readSession(row.sessionId)) } catch { continue }
       }
       const days = ageDays(lastChatAt, now())
-      if (days < KEEP_DAYS || row.formatStatus === 'migration-required') continue
+      if (days < minDays || row.formatStatus === 'migration-required') continue
       const state = knownState(ctx, row.sessionId, schedules.value, row.running)
       sessions.push({ id: row.sessionId, title, lastChatAt, days, ...state })
     }
@@ -122,12 +128,13 @@ export function createReview({ services, temp, dshHome, now = Date.now, planDele
     return { ok: true, sessions, files, warnings }
   }
 
-  function status() {
-    if (!scan) scan = readStatus().finally(() => { scan = undefined })
-    return scan
+  function status(days) {
+    const minDays = sessionDays(days)
+    if (!scans.has(minDays)) scans.set(minDays, readStatus(minDays).finally(() => scans.delete(minDays)))
+    return scans.get(minDays)
   }
 
-  async function checkSessions(ctx, ids, requireArchived) {
+  async function checkSessions(ctx, ids, requireArchived, minDays) {
     const active = await scheduledSessions(ctx)
     const checked = []
     for (const id of ids) {
@@ -137,7 +144,7 @@ export function createReview({ services, temp, dshHome, now = Date.now, planDele
       const log = await ctx.sessionQuery.readSession(id)
       if (log.session.parentSession || log.session.origin === 'subagent') throw new Error('此入口仅处理主会话。')
       const lastChatAt = lastPrompt(log)
-      if (ageDays(lastChatAt, now()) < KEEP_DAYS) throw new Error('会话时间已变化，请刷新候选列表。')
+      if (ageDays(lastChatAt, now()) < minDays) throw new Error('会话时间已变化，请刷新候选列表。')
       const titleSnapshot = typeof ctx.sessionQuery.readTitleSnapshot === 'function' ? await ctx.sessionQuery.readTitleSnapshot(id) : null
       checked.push({ id, lastChatAt, title: displayTitle({ sessionId: id, projections: { values: { title: titleSnapshot?.title } } }) })
     }
@@ -182,7 +189,7 @@ export function createReview({ services, temp, dshHome, now = Date.now, planDele
     switch (input.action) {
       case 'archive': {
         const ctx = getContext()
-        await checkSessions(ctx, ids, false)
+        await checkSessions(ctx, ids, false, sessionDays(input.days))
         const active = await scheduledSessions(ctx)
         for (const id of ids) {
           const state = knownState(ctx, id, active)
@@ -193,15 +200,16 @@ export function createReview({ services, temp, dshHome, now = Date.now, planDele
       }
       case 'session-preview': {
         const ctx = getContext()
-        const rows = await checkSessions(ctx, ids, true)
+        const minDays = sessionDays(input.days)
+        const rows = await checkSessions(ctx, ids, true, minDays)
         const { plan, fingerprint } = await sessionPlan(ctx, ids)
         const items = rows.map(row => ({ ...row, bytes: plan.targets.find(target => target.id === row.id).sizeBytes }))
-        return { ok: true, items, message: '将删除所列会话的聊天日志和显示缓存。此操作不可撤销。', token: remember('session', ids, { fingerprint, times: rows.map(row => row.lastChatAt) }) }
+        return { ok: true, items, message: '将删除所列会话的聊天日志和显示缓存。此操作不可撤销。', token: remember('session', ids, { fingerprint, minDays, times: rows.map(row => row.lastChatAt) }) }
       }
       case 'session-delete': {
         const confirmation = take(input.token, 'session', ids)
         const ctx = getContext()
-        const current = await checkSessions(ctx, ids, true)
+        const current = await checkSessions(ctx, ids, true, confirmation.minDays)
         const { plan, fingerprint } = await sessionPlan(ctx, ids)
         if (confirmation.fingerprint !== fingerprint || current.some((row, index) => row.lastChatAt !== confirmation.times[index])) {
           throw new Error('会话内容或待删文件已变化，请重新预览。')

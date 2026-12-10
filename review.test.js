@@ -22,6 +22,7 @@ async function fixture(t) {
   for (const [id, days, parent] of [
     ['old-session', 301], ['fresh-session', 29], ['unarchived-session', 30], ['pinned-session', 35],
     ['scheduled-session', 50], ['changed-session', 60], ['child-session', 99, 'old-session'],
+    ['six-day-session', 6], ['seven-day-session', 7], ['fourteen-day-session', 14], ['fifteen-day-session', 15],
   ]) {
     const dir = path.join(home, 'sessions', 'fixture-workspace', id)
     await mkdir(dir, { recursive: true })
@@ -88,6 +89,25 @@ test('31+ and 30-day fixture sessions surface; pinned, scheduled and live are bl
   await assert.rejects(action(f.review, 'session-preview', ['unarchived-session']), /先归档/)
   await action(f.review, 'archive', ['unarchived-session'])
   assert.ok((await action(f.review, 'session-preview', ['unarchived-session'])).token)
+})
+
+test('7, 15 and 30 days filter independently and govern archive and deletion', async t => {
+  const f = await fixture(t)
+  const [week, fortnight, month] = await Promise.all([7, 15, 30].map(days => f.review.status(days)))
+  for (const [result, expected] of [[week, [29, 15, 14, 7]], [fortnight, [29, 15]], [month, []]]) {
+    assert.deepEqual(result.sessions.map(row => row.days).filter(days => days < 30), expected)
+  }
+  assert.throws(() => f.review.status(14), /请选择/)
+  for (const [days, id] of [[7, 'seven-day-session'], [15, 'fifteen-day-session']]) {
+    const ids = [id]
+    await assert.rejects(action(f.review, 'archive', ids), /会话时间已变化/)
+    await assert.rejects(action(f.review, 'archive', ids, { days: 0 }), /请选择/)
+    await action(f.review, 'archive', ids, { days })
+    await assert.rejects(action(f.review, 'session-preview', ids), /会话时间已变化/)
+    const { token } = await action(f.review, 'session-preview', ids, { days })
+    await action(f.review, 'session-delete', ids, { token })
+    await assert.rejects(access(f.files.get(id)), { code: 'ENOENT' })
+  }
 })
 
 test('real cleaner only deletes the previewed main conversation and its projection', async t => {
