@@ -4,6 +4,7 @@ window.__ModuleLoader__.load({
     const { createElement: h, useCallback, useEffect, useId, useRef, useState } = require('react')
     const route = '/api/cleanup-review/status'
     const day = 24 * 60 * 60 * 1000
+    const sessionDays = [7, 15, 30]
     const { IconArchiveOutlineRegular } = require('@deepseek-ai/dsh-client-ui-primitives')
     const styles = `
       .dsh-cleanup-review {
@@ -21,7 +22,7 @@ window.__ModuleLoader__.load({
         font: 13px/1.5 system-ui, sans-serif;
       }
       .dsh-cleanup-review * { box-sizing: border-box; }
-      .dsh-cleanup-review button, .dsh-cleanup-review input[type=text] {
+      .dsh-cleanup-review button, .dsh-cleanup-review select, .dsh-cleanup-review input[type=text] {
         min-height: 28px;
         padding: 3px 9px;
         border: 1px solid var(--cleanup-border);
@@ -35,7 +36,7 @@ window.__ModuleLoader__.load({
         background: var(--dsw-alias-bg-layer-1, color-mix(in srgb, CanvasText 7%, Canvas));
       }
       .dsh-cleanup-review button:disabled { opacity: .55; }
-      .dsh-cleanup-review :is(button, input):focus-visible {
+      .dsh-cleanup-review :is(button, input, select):focus-visible {
         outline: 2px solid var(--dsw-alias-brand-standard, Highlight);
         outline-offset: 2px;
       }
@@ -65,8 +66,9 @@ window.__ModuleLoader__.load({
       .dsh-cleanup-review .cleanup-danger { color: var(--cleanup-error); border-color: currentColor; }
     `
 
-    async function request(payload, signal) {
-      const response = await fetch(route, payload ? {
+    async function request(payload, signal, days) {
+      const url = payload ? route : route + '?days=' + days
+      const response = await fetch(url, payload ? {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
@@ -154,6 +156,7 @@ window.__ModuleLoader__.load({
       const activeRead = useRef(null)
       const activeWrite = useRef(null)
       const [status, setStatus] = useState(null)
+      const [minDays, setMinDays] = useState(30)
       const [reading, setReading] = useState(false)
       const [readError, setReadError] = useState('')
       const [sessionSelection, setSessionSelection] = useState(() => new Set())
@@ -171,13 +174,13 @@ window.__ModuleLoader__.load({
         setReading(true)
         setReadError('')
         try {
-          const data = await request(null, controller.signal)
+          const data = await request(null, controller.signal, minDays)
           if (controller.signal.aborted) return
           if (!Array.isArray(data.sessions) || !Array.isArray(data.files)) throw new Error('状态数据格式无效。')
-          const sessions = data.sessions.filter((session) => session.days >= 30)
+          const sessions = data.sessions.filter((session) => session.days >= minDays)
           const selectableSessions = new Set(sessions.filter((session) => !session.blockedReason).map((session) => session.id))
           const fileIds = new Set(data.files.map((file) => file.id))
-          setStatus({ sessions, files: data.files, warnings: Array.isArray(data.warnings) ? data.warnings : [] })
+          setStatus({ minDays, sessions, files: data.files, warnings: Array.isArray(data.warnings) ? data.warnings : [] })
           setSessionSelection((previous) => new Set([...previous].filter((selected) => selectableSessions.has(selected))))
           setFileSelection((previous) => new Set([...previous].filter((selected) => fileIds.has(selected))))
         } catch (error) {
@@ -188,7 +191,7 @@ window.__ModuleLoader__.load({
             setReading(false)
           }
         }
-      }, [])
+      }, [minDays])
 
       useEffect(() => () => {
         activeRead.current?.abort()
@@ -266,7 +269,8 @@ window.__ModuleLoader__.load({
 
       function beginPreview(event, action, items) {
         returnFocus.current = event.currentTarget
-        void perform(action, items.map((item) => item.id))
+        const extra = action === 'session-preview' ? { days: minDays } : {}
+        void perform(action, items.map((item) => item.id), extra)
       }
 
       function confirm(event) {
@@ -280,7 +284,8 @@ window.__ModuleLoader__.load({
           }
           void perform(pending.action, pending.ids, { destination: path })
         } else {
-          void perform(pending.action, pending.ids, pending.token ? { token: pending.token } : {})
+          const extra = pending.action === 'archive' ? { days: minDays } : { token: pending.token }
+          void perform(pending.action, pending.ids, extra)
         }
       }
 
@@ -293,7 +298,7 @@ window.__ModuleLoader__.load({
       }
 
       const locked = busy || reading
-      const sessions = status?.sessions || []
+      const sessions = status?.minDays === minDays ? status.sessions : []
       const files = status?.files || []
       const chosenSessions = sessions.filter((session) => sessionSelection.has(session.id) && !session.blockedReason)
       const archiveItems = chosenSessions.filter((session) => !session.archived)
@@ -335,13 +340,21 @@ window.__ModuleLoader__.load({
       },
         h('style', null, styles),
         h('header', null,
+          h('label', { htmlFor: id + '-session-days' }, '会话闲置至少'),
+          h('select', {
+            id: id + '-session-days', value: minDays, disabled: locked || !!pending,
+            onChange: (event) => {
+              setSessionSelection(new Set())
+              setMinDays(Number(event.target.value))
+            },
+          }, sessionDays.map((days) => h('option', { key: days, value: days }, days + ' 天'))),
           h('button', { type: 'button', disabled: locked || !!pending, onClick: readStatus }, '刷新')),
         reading && h('p', { className: 'cleanup-meta', role: 'status' }, '正在读取…'),
         readError && h('p', { className: 'cleanup-message cleanup-warning', role: 'alert' }, readError),
         status?.warnings.map((warning, index) => h('p', { key: index, className: 'cleanup-message cleanup-warning' },
           typeof warning === 'string' ? warning : warning?.message || JSON.stringify(warning))),
-        status && h(ReviewList, {
-          headingId: id + '-sessions', title: '闲置 30 天及以上的会话（' + sessions.length + '）', rows: sessionRows,
+        status?.minDays === minDays && h(ReviewList, {
+          headingId: id + '-sessions', title: '闲置 ' + minDays + ' 天及以上的会话（' + sessions.length + '）', rows: sessionRows,
           empty: '没有待清理的会话。',
           actions: [
             h('button', { key: 'archive', type: 'button', disabled: unavailable || !archiveItems.length,
